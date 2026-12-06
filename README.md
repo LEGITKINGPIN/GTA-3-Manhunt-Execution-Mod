@@ -17,7 +17,12 @@ A custom **III.CLEO** script for classic **Grand Theft Auto III** (v1.0) that ad
 1. Make sure **III.CLEO** is properly installed in your *Grand Theft Auto III* root directory.
 2. Download the latest release or clone this repository.
 3. Copy the `CLEO` and `audio` folders directly into your *Grand Theft Auto III* root directory (merge with the existing folders if prompted).
-4. Launch *Grand Theft Auto III*, load your save or start a game, equip a **Baseball Bat**, and approach an on-foot pedestrian from behind/close range to trigger the execution.
+4. Launch *Grand Theft Auto III*, load your save or start a game, and equip a **Baseball Bat**.
+
+## How to Use
+1. Equip the **Baseball Bat**.
+2. Walk up close behind an on-foot pedestrian.
+3. **Hold `Right Click` (Mouse) or `L2` / `LT` (Controller) for `0.65 seconds`** to trigger the execution.
 
 ## Repository Contents
 - `CLEO/` — Contains the compiled CLEO script (`manhunt_execution.cs`).
