@@ -1,0 +1,369 @@
+{$CLEO .cs}
+{$OPCODE 7AAC=3,play_audio_stream_2channel %1d% loop %2d% volume %3d%}
+{$USE audio}
+0000:
+
+// 0 IDLE_SCAN | 1 TARGET_LOCKED | 2 CHARGING (Right-Click / L2 / LT) | 3 EXECUTE | 4 COOLDOWN
+// 0@ state | 1@ target | 2@ charge/exec start ms | 3@ cooldown start ms / scan count
+// 4@ candidate/heading | 5@-7@ player xyz | 7@-12@ camera temps | 8@-10@ ped xyz | 11@-15@ temps
+
+0@ = 0
+1@ = -1
+2@ = 0
+3@ = 0
+
+:MAIN_LOOP
+wait 0
+
+if
+    0256:   player $PLAYER_CHAR defined
+then
+    if
+        02D8:   actor $PLAYER_ACTOR current_weapon == 1
+    then
+        jump @STATE_DISPATCH
+    end
+end
+
+jump @RESET_STATE
+
+:STATE_DISPATCH
+if
+    0@ == 0
+then
+    jump @STATE_0_IDLE
+end
+
+if
+    0@ == 1
+then
+    jump @STATE_1_LOCKED
+end
+
+if
+    0@ == 2
+then
+    jump @STATE_2_CHARGING
+end
+
+if
+    0@ == 3
+then
+    jump @STATE_3_EXECUTE
+end
+
+if
+    0@ == 4
+then
+    jump @STATE_4_COOLDOWN
+end
+
+jump @RESET_STATE
+
+// ---------------- STATE 0: scan up to 5 candidates per frame ----------------
+:STATE_0_IDLE
+if
+    00DF:   actor $PLAYER_ACTOR driving
+then
+    jump @MAIN_LOOP
+end
+
+if
+    0118:   actor $PLAYER_ACTOR dead
+then
+    jump @MAIN_LOOP
+end
+
+3@ = 0
+00A0: store_actor $PLAYER_ACTOR position_to 5@ 6@ 7@
+
+if
+    0AE1: 4@ = random_actor_near_point 5@ 6@ 7@ in_radius 1.45 find_next 0 pass_deads 1
+then
+    jump @CHECK_PED
+end
+jump @MAIN_LOOP
+
+:SCAN_NEXT
+if
+    0AE1: 4@ = random_actor_near_point 5@ 6@ 7@ in_radius 1.45 find_next 1 pass_deads 1
+then
+    jump @CHECK_PED
+end
+3@ = 0
+jump @MAIN_LOOP
+
+// ---------------- SHARED VALIDATION (ped handle in 4@) ----------------
+:CHECK_PED
+if
+    0118:   actor 4@ dead
+then
+    jump @CHECK_BAD
+end
+
+if
+    003C:   $PLAYER_ACTOR == 4@
+then
+    jump @CHECK_BAD
+end
+
+if
+    00DF:   actor 4@ driving
+then
+    jump @CHECK_BAD
+end
+
+00A0: store_actor $PLAYER_ACTOR position_to 5@ 6@ 7@
+00A0: store_actor 4@ position_to 8@ 9@ 10@
+
+0087: 11@ = 8@
+0063: 11@ -= 5@
+if or
+    8023:   1.5 > 11@
+    8021:   11@ > -1.5
+then
+    jump @CHECK_BAD
+end
+
+0087: 11@ = 9@
+0063: 11@ -= 6@
+if or
+    8023:   1.5 > 11@
+    8021:   11@ > -1.5
+then
+    jump @CHECK_BAD
+end
+
+0087: 12@ = 10@
+0063: 12@ -= 7@
+if or
+    8023:   0.8 > 12@
+    8021:   12@ > -0.8
+then
+    jump @CHECK_BAD
+end
+
+0172: 13@ = actor $PLAYER_ACTOR Z_angle
+0172: 14@ = actor 4@ Z_angle
+0087: 15@ = 13@
+0063: 15@ -= 14@
+
+if and
+    0023:   50.0 > 15@
+    0021:   15@ > -50.0
+then
+    jump @CHECK_OK
+end
+if
+    0021:   15@ > 310.0
+then
+    jump @CHECK_OK
+end
+if
+    0023:   -310.0 > 15@
+then
+    jump @CHECK_OK
+end
+jump @CHECK_BAD
+
+:CHECK_BAD
+if
+    0@ == 0
+then
+    if
+        3@ < 4
+    then
+        3@ += 1
+        jump @SCAN_NEXT
+    end
+    3@ = 0
+    jump @MAIN_LOOP
+end
+jump @RESET_STATE
+
+:CHECK_OK
+if
+    0@ == 0
+then
+    0084: 1@ = 4@
+    3@ = 0
+    0@ = 1
+    jump @MAIN_LOOP
+end
+
+if
+    0@ == 1
+then
+    jump @STATE_1_BODY
+end
+
+if
+    0@ == 2
+then
+    jump @STATE_2_BODY
+end
+
+jump @RESET_STATE
+
+// ---------------- STATE 1: locked, waiting for Right-Click or L2/LT ----------------
+:STATE_1_LOCKED
+0084: 4@ = 1@
+jump @CHECK_PED
+
+:STATE_1_BODY
+if or
+    0AB0:   key_pressed 2
+    00E1:   player 0 pressed_key 5
+then
+    01BD: 2@ = current_time_in_ms
+    0@ = 2
+end
+jump @MAIN_LOOP
+
+// ---------------- STATE 2: charging ----------------
+:STATE_2_CHARGING
+0084: 4@ = 1@
+jump @CHECK_PED
+
+:STATE_2_BODY
+if and
+    8AB0:   not key_pressed 2
+    80E1:   not player 0 pressed_key 5
+then
+    jump @RESET_STATE
+end
+
+01BD: 12@ = current_time_in_ms
+0062: 12@ -= 2@
+if
+    12@ >= 650
+then
+    0@ = 3
+end
+jump @MAIN_LOOP
+
+// ---------------- STATE 3: EXECUTE (swing, camera, kill, release) ----------------
+:STATE_3_EXECUTE
+01B4: set_player $PLAYER_CHAR can_move 0
+011A: set_actor 1@ search_threat 0
+01ED: clear_actor 1@ threat_search
+02AB: set_actor 1@ immunities BP 0 FP 0 EP 0 CP 0 MP 0
+
+// put the victim on the ground in front of Claude, facing away
+0172: 4@ = actor $PLAYER_ACTOR Z_angle
+04C4: create_coordinate 7@ 8@ 9@ from_actor $PLAYER_ACTOR offset 0.0 0.85 0.0
+02CE: 9@ = ground_z_at 7@ 8@ 9@
+00A1: put_actor 1@ at 7@ 8@ 9@
+0173: set_actor 1@ Z_angle_to 4@
+0001: wait 0 ms
+
+// bat swing: group 0 (Man), animation 47. Try 48 for the other swing.
+0673: $PLAYER_ACTOR 0 47 4.0
+
+01BD: 2@ = current_time_in_ms
+
+:EXEC_LOOP_A
+0050: gosub @CAM_APPLY
+0001: wait 0 ms
+01BD: 12@ = current_time_in_ms
+0062: 12@ -= 2@
+if
+    12@ >= 400
+then
+    jump @EXEC_HIT
+end
+jump @EXEC_LOOP_A
+
+:EXEC_HIT
+0003: shake_cam 300
+
+// Trigger native explosion rumble via GInput at victim coordinates
+00A0: store_actor 1@ position_to 7@ 8@ 9@
+020C: create_explosion_with_radius_0 11 at 7@ 8@ 9@
+
+// Enable dismemberment
+0446: set_actor 1@ dismemberment_possible 1
+
+// Force-remove head
+05E6: 4@ = actor 1@ struct
+05E5: 5@ = game_version
+
+if
+    5@ == 0
+then
+    05E3: call_method 0x4EAEE0 struct 4@ num_params 2 pop 0 0 2
+else
+    05E3: call_method 0x4EAF90 struct 4@ num_params 2 pop 0 0 2
+end
+
+// Custom execution sound (randomly picks 1 of 2 audio files)
+0209: 15@ = random_int_in_ranges 0 2
+if
+    15@ == 0
+then
+    7AAC: play_audio_stream_2channel "Audio\execution1.wav" loop 0 volume 1.0
+else
+    7AAC: play_audio_stream_2channel "Audio\execution2.wav" loop 0 volume 1.0
+end
+
+// Kill the ped
+0332: set_actor 1@ bleeding_to 1
+0223: set_actor 1@ health_to 0
+
+:EXEC_LOOP_B
+0050: gosub @CAM_APPLY
+0001: wait 0 ms
+01BD: 12@ = current_time_in_ms
+0062: 12@ -= 2@
+
+// Keep pad shaking every frame from 400ms to 700ms
+if
+    700 > 12@
+then
+    03D0:
+end
+
+if
+    12@ >= 1000
+then
+    jump @EXEC_DONE
+end
+jump @EXEC_LOOP_B
+
+:EXEC_DONE
+01C2: remove_references_to_actor 1@
+02EB: restore_camera_with_jumpcut
+0001: wait 0 ms
+0373: set_camera_directly_behind_player
+0001: wait 0 ms
+01B4: set_player $PLAYER_CHAR can_move 1
+01BD: 3@ = current_time_in_ms
+0@ = 4
+jump @MAIN_LOOP
+
+// ---------------- camera, called every frame during the execution ----------------
+:CAM_APPLY
+04C4: create_coordinate 10@ 11@ 12@ from_actor $PLAYER_ACTOR offset 1.8 0.5 1.3
+015F: set_camera_position 10@ 11@ 12@ rotation 0.0 0.0 0.0
+04C4: create_coordinate 7@ 8@ 9@ from_actor 1@ offset 0.0 0.0 0.5
+0160: point_camera 7@ 8@ 9@ switchstyle 2
+0051: return
+
+// ---------------- STATE 4: cooldown ----------------
+:STATE_4_COOLDOWN
+01BD: 12@ = current_time_in_ms
+0062: 12@ -= 3@
+if
+    12@ >= 750
+then
+    jump @RESET_STATE
+end
+jump @MAIN_LOOP
+
+// ---------------- CLEAN RESET ----------------
+:RESET_STATE
+0@ = 0
+1@ = -1
+2@ = 0
+3@ = 0
+jump @MAIN_LOOP
