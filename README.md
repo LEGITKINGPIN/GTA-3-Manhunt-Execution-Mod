@@ -1,4 +1,4 @@
-# Manhunt Execution (GTA III)
+GTA 3 Manhunt Execution Mod (CLEO)
 
 A custom **III.CLEO** script for classic **Grand Theft Auto III** (v1.0) that adds a *Manhunt*-style close-range baseball bat execution mechanic, complete with blood particle effects, randomized `.wav` audio streams, and gamepad vibration feedback.
 
